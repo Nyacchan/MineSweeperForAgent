@@ -1,8 +1,24 @@
 # minesweeper_gui.py
 #张人杰基于公开例程改写
 #加入接口，使得Agent能够调用http接口游玩
-# 启动即 GUI，同时暴露 HTTP 接口给 LLM 操作
+#GUI操作，同时给出 HTTP 接口给 Agent 操作
+'''
 
+
+        @@@    .@@@                  @@@                                           @@@#
+       #@@+....@@@*.......  *@@@@@@@@@@@@@@@@@@@@   @@@@@@@@@@@@@@@@@@@@           @@@#
+       @@@ #@@@@@@@@@@@@@*         *@@@@*.          @@@..............@@@   @@@.    @@@#    #@@@
+      @@@     @@@-          @@@@@@@@@-+@@@@@@@@@=   @@@@@@@@@@@@@@@@@@@@   @@@.    @@@#    #@@@
+     @@@@ %@@@@@@@@@@@@@@@.##@@%#############%@%##  @@@  @%   @@@   :@     @@@.    @@@#    #@@@
+    @@@@@    @@@           @@@@@@@@@@@@@@@@@@@@@@%  @@@  %@@@ @@@ @@@@     @@@.    @@@#    #@@@
+    @@#@@   %@@@@@@@@@@@@    ::::::::::::  .@@@     @@@@@@@@@@@@@@@@@@@@-  @@@.    @@@#    #@@@
+    * #@@   :--------@@@@    %@@@@@@@@@@*  .@@@    .@@@@@@@@@@@@@@@@@@@@-  @@@.    @@@#    #@@@
+      #@@    @@@   @@@@      %@@:    %@@*  .@@@    @@@:  .@@@@@@@@@@@      @@@.    @@@#    #@@@
+      #@@    %@@@@@@@        %@@@@@@@@@@*  =@@@    @@@@@@@@+  @@@  @@@@@%  @@@@@@@@@@@@@@@@@@@@
+      #@@         %@@@@#     ...       -@@@@@@%    @@. @-     @@@     @%   ================%@@@
+                      
+
+'''
 import argparse
 import json
 import random
@@ -170,12 +186,12 @@ class Board:
             }
 
 
-# ---------- 全局应用状态 ----------
+# 全局应用状态
 class App:
     def __init__(self, difficulty="easy"):
         self.difficulty = difficulty
         self.board = Board(**DIFFICULTIES[difficulty])
-        self.events = queue.Queue()  # 供 HTTP 线程 -> GUI 线程通知
+        self.events = queue.Queue()  # 供 HTTP 线程 后 GUI 线程通知
         self.version = 0             # 每次变更 +1，GUI 据此重绘
         self.lock = threading.RLock()
 
@@ -217,7 +233,7 @@ class App:
             return self.board.to_dict()
 
 
-# ---------- HTTP 接口（给 LLM） ----------
+# HTTP 接口（给 LLM）
 def make_handler(app: App):
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code, obj):
@@ -286,7 +302,7 @@ def start_http_server(app: App, host: str, port: int):
     return server
 
 
-# ---------- GUI ----------
+# GUI
 NUMBER_COLORS = {
     1: "#1e88e5", 2: "#43a047", 3: "#e53935", 4: "#8e24aa",
     5: "#fb8c00", 6: "#00acc1", 7: "#212121", 8: "#757575",
@@ -329,7 +345,7 @@ class MinesweeperGUI:
 
         hint = ttk.Label(
             self.root,
-            text="左键翻开  |  右键插旗  |  HTTP 接口见右上角地址，LLM 可随时操作",
+            text="左键翻开  |  右键插旗  |  HTTP 接口见左上角地址，Agent可随时操作",
             foreground="#666",
         )
         hint.pack(pady=(0, 4))
@@ -432,7 +448,7 @@ def main():
         print(f"[http]   POST /reset   {json.dumps({'difficulty':'medium'})}")
 
     root = tk.Tk()
-    root.title(f"扫雷  —  LLM 接口 http://{args.host}:{args.port}")
+    root.title(f"扫雷特供版  —  LLM 接口 http://{args.host}:{args.port}")
     MinesweeperGUI(root, app)
     root.mainloop()
 
