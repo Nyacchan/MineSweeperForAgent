@@ -1,5 +1,5 @@
 # minesweeper_gui.py
-#张人杰基于公开例程改写
+#能工智人基于公开例程改写
 #加入接口，使得Agent能够调用http接口游玩
 #GUI操作，同时给出 HTTP 接口给 Agent 操作
 '''
