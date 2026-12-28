@@ -389,6 +389,13 @@ class MinesweeperGUI:
     def _refresh(self):
         self._last_version = self.app.version
         state = self.app.snapshot()
+        # 棋盘尺寸变了（例如 Agent 通过 HTTP 切了难度）：重建按钮网格
+        if (len(self.buttons) != state["rows"]
+                or (self.buttons and len(self.buttons[0]) != state["cols"])):
+            self._build_grid()
+        # 难度下拉框跟随实际难度（HTTP 改难度时 GUI 也要同步）
+        if self.diff_var.get() != self.app.difficulty:
+            self.diff_var.set(self.app.difficulty)
         reveal_all = state["state"] == "lost"
 
         for r in range(state["rows"]):
@@ -426,9 +433,11 @@ class MinesweeperGUI:
 
     def _poll(self):
         # LLM 通过 HTTP 改了棋盘，GUI 线程在这里感知并刷新
-        if self.app.version != self._last_version:
-            self._refresh()
-        self.root.after(100, self._poll)
+        try:
+            if self.app.version != self._last_version:
+                self._refresh()
+        finally:
+            self.root.after(100, self._poll)
 
 
 def main():
