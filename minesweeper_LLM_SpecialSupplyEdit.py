@@ -23,13 +23,13 @@ import argparse
 import json
 import random
 import threading
-import queue
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk
 from dataclasses import dataclass, field
 from enum import Enum
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional
+from urllib.parse import urlsplit
 
 # 难度
 DIFFICULTIES = {
@@ -124,7 +124,8 @@ class Board:
         with self.lock:
             if self.state in (GameState.WON, GameState.LOST):
                 return "game_over"
-            if not (0 <= r < self.rows and 0 <= c < self.cols):
+            if not (isinstance(r, int) and isinstance(c, int)
+                    and 0 <= r < self.rows and 0 <= c < self.cols):
                 return "out_of_bounds"
             cell = self.cells[r][c]
             if cell.revealed:
@@ -143,17 +144,23 @@ class Board:
             self._check_win()
             return "ok"
 
-    def toggle_flag(self, r, c):
+    def toggle_flag(self, r, c, desired: Optional[bool] = None):
         with self.lock:
             if self.state in (GameState.WON, GameState.LOST):
                 return "game_over"
-            if not (0 <= r < self.rows and 0 <= c < self.cols):
+            if not (isinstance(r, int) and isinstance(c, int)
+                    and 0 <= r < self.rows and 0 <= c < self.cols):
                 return "out_of_bounds"
             cell = self.cells[r][c]
             if cell.revealed:
                 return "already_revealed"
-            cell.flagged = not cell.flagged
-            self.flag_count += 1 if cell.flagged else -1
+            target = (not cell.flagged) if desired is None else bool(desired)
+            if target == cell.flagged:
+                return "noop"
+            if target and self.flag_count >= self.mines:
+                return "no_flags_left"
+            cell.flagged = target
+            self.flag_count += 1 if target else -1
             if self.state == GameState.READY:
                 self.state = GameState.PLAYING
             return "ok"
@@ -164,6 +171,7 @@ class Board:
 
     def to_dict(self, reveal_all=False):
         with self.lock:
+            reveal_all = reveal_all or self.state == GameState.LOST
             grid = []
             for r in range(self.rows):
                 row = []
@@ -191,12 +199,13 @@ class App:
     def __init__(self, difficulty="easy"):
         self.difficulty = difficulty
         self.board = Board(**DIFFICULTIES[difficulty])
-        self.events = queue.Queue()  # 供 HTTP 线程 后 GUI 线程通知
         self.version = 0             # 每次变更 +1，GUI 据此重绘
         self.lock = threading.RLock()
 
     def apply_action(self, action):
         with self.lock:
+            if not isinstance(action, dict):
+                return {"error": "bad_action"}, -0.1, False
             t = action.get("type")
             r, c = action.get("r"), action.get("c")
             reward, info = 0.0, {}
@@ -214,10 +223,14 @@ class App:
                 res = self.board.reveal(r, c)
                 info["result"] = res
                 reward = {"ok": 1.0, "mine": -10.0}.get(res, -0.1)
-            elif t in ("flag", "unflag"):
-                res = self.board.toggle_flag(r, c)
+            elif t == "flag":
+                res = self.board.toggle_flag(r, c, desired=True)
                 info["result"] = res
-                reward = 0.0 if res == "ok" else -0.1
+                reward = 0.0 if res in ("ok", "noop") else -0.1
+            elif t == "unflag":
+                res = self.board.toggle_flag(r, c, desired=False)
+                info["result"] = res
+                reward = 0.0 if res in ("ok", "noop") else -0.1
             else:
                 return {"error": "bad_action"}, -0.1, False
 
@@ -225,7 +238,6 @@ class App:
                 reward += 50.0
             done = self.board.state in (GameState.WON, GameState.LOST)
             self.version += 1
-            self.events.put("update")
             return self.board.to_dict(), reward, done
 
     def snapshot(self):
@@ -253,9 +265,10 @@ def make_handler(app: App):
             self.end_headers()
 
         def do_GET(self):
-            if self.path == "/state":
+            path = urlsplit(self.path).path
+            if path == "/state":
                 self._send(200, {"state": app.snapshot()})
-            elif self.path in ("/", "/help"):
+            elif path in ("/", "/help"):
                 self._send(200, {
                     "endpoints": {
                         "GET /state": "获取当前棋盘状态",
@@ -273,20 +286,25 @@ def make_handler(app: App):
                 self._send(404, {"error": "not_found"})
 
         def do_POST(self):
+            path = urlsplit(self.path).path
             length = int(self.headers.get("Content-Length", 0))
             raw = self.rfile.read(length) if length else b"{}"
             try:
                 body = json.loads(raw or b"{}")
             except json.JSONDecodeError:
                 return self._send(400, {"error": "invalid_json"})
+            if not isinstance(body, dict):
+                return self._send(400, {"error": "body_must_be_object"})
 
-            if self.path == "/action":
+            if path == "/action":
                 state, reward, done = app.apply_action(body)
-                return self._send(200, {"state": state, "reward": reward, "done": done})
-            if self.path == "/reset":
+                code = 400 if isinstance(state, dict) and "error" in state else 200
+                return self._send(code, {"state": state, "reward": reward, "done": done})
+            if path == "/reset":
                 diff = body.get("difficulty") or app.difficulty
                 state, _, _ = app.apply_action({"type": "reset", "difficulty": diff})
-                return self._send(200, {"state": state})
+                code = 400 if isinstance(state, dict) and "error" in state else 200
+                return self._send(code, {"state": state})
             self._send(404, {"error": "not_found"})
 
         def log_message(self, *args):
@@ -387,8 +405,8 @@ class MinesweeperGUI:
         self._refresh()
 
     def _refresh(self):
-        self._last_version = self.app.version
         state = self.app.snapshot()
+        self._last_version = self.app.version
         # 棋盘尺寸变了（例如 Agent 通过 HTTP 切了难度）：重建按钮网格
         if (len(self.buttons) != state["rows"]
                 or (self.buttons and len(self.buttons[0]) != state["cols"])):
@@ -396,18 +414,20 @@ class MinesweeperGUI:
         # 难度下拉框跟随实际难度（HTTP 改难度时 GUI 也要同步）
         if self.diff_var.get() != self.app.difficulty:
             self.diff_var.set(self.app.difficulty)
-        reveal_all = state["state"] == "lost"
 
+        over = state["state"] in ("won", "lost")
         for r in range(state["rows"]):
             for c in range(state["cols"]):
                 ch = state["grid"][r][c]
                 btn = self.buttons[r][c]
                 if ch == "#":
                     btn.config(text="", bg=HIDDEN_BG, fg="black",
-                               relief="raised", state="normal")
+                               relief="raised",
+                               state="disabled" if over else "normal")
                 elif ch == "F":
                     btn.config(text="F", bg=HIDDEN_BG, fg=FLAG_FG,
-                               relief="raised", state="normal")
+                               relief="raised",
+                               state="disabled" if over else "normal")
                 elif ch == "M":
                     btn.config(text="*", bg=MINE_BG, fg="white",
                                relief="sunken", state="disabled")
@@ -457,7 +477,10 @@ def main():
         print(f"[http]   POST /reset   {json.dumps({'difficulty':'medium'})}")
 
     root = tk.Tk()
-    root.title(f"扫雷特供版  —  LLM 接口 http://{args.host}:{args.port}")
+    if args.no_server:
+        root.title("扫雷特供版")
+    else:
+        root.title(f"扫雷特供版  —  LLM 接口 http://{args.host}:{args.port}")
     MinesweeperGUI(root, app)
     root.mainloop()
 
