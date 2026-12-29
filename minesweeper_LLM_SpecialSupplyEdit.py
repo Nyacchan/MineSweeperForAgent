@@ -124,7 +124,8 @@ class Board:
         with self.lock:
             if self.state in (GameState.WON, GameState.LOST):
                 return "game_over"
-            if not (isinstance(r, int) and isinstance(c, int)
+            if not (isinstance(r, int) and not isinstance(r, bool)
+                    and isinstance(c, int) and not isinstance(c, bool)
                     and 0 <= r < self.rows and 0 <= c < self.cols):
                 return "out_of_bounds"
             cell = self.cells[r][c]
@@ -148,7 +149,8 @@ class Board:
         with self.lock:
             if self.state in (GameState.WON, GameState.LOST):
                 return "game_over"
-            if not (isinstance(r, int) and isinstance(c, int)
+            if not (isinstance(r, int) and not isinstance(r, bool)
+                    and isinstance(c, int) and not isinstance(c, bool)
                     and 0 <= r < self.rows and 0 <= c < self.cols):
                 return "out_of_bounds"
             cell = self.cells[r][c]
@@ -211,8 +213,10 @@ class App:
             reward, info = 0.0, {}
 
             if t == "reset":
-                diff = action.get("difficulty") or self.difficulty
-                if diff not in DIFFICULTIES:
+                diff = action.get("difficulty")
+                if diff is None:
+                    diff = self.difficulty
+                if not isinstance(diff, str) or diff not in DIFFICULTIES:
                     return {"error": "bad_difficulty"}, 0.0, False
                 self.difficulty = diff
                 self.board = Board(**DIFFICULTIES[diff])
@@ -265,7 +269,7 @@ def make_handler(app: App):
             self.end_headers()
 
         def do_GET(self):
-            path = urlsplit(self.path).path
+            path = urlsplit(self.path).path.rstrip("/") or "/"
             if path == "/state":
                 self._send(200, {"state": app.snapshot()})
             elif path in ("/", "/help"):
@@ -286,7 +290,7 @@ def make_handler(app: App):
                 self._send(404, {"error": "not_found"})
 
         def do_POST(self):
-            path = urlsplit(self.path).path
+            path = urlsplit(self.path).path.rstrip("/") or "/"
             length = int(self.headers.get("Content-Length", 0))
             raw = self.rfile.read(length) if length else b"{}"
             try:
@@ -301,7 +305,9 @@ def make_handler(app: App):
                 code = 400 if isinstance(state, dict) and "error" in state else 200
                 return self._send(code, {"state": state, "reward": reward, "done": done})
             if path == "/reset":
-                diff = body.get("difficulty") or app.difficulty
+                diff = body.get("difficulty")
+                if diff is None:
+                    diff = app.difficulty
                 state, _, _ = app.apply_action({"type": "reset", "difficulty": diff})
                 code = 400 if isinstance(state, dict) and "error" in state else 200
                 return self._send(code, {"state": state})
