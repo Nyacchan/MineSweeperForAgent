@@ -99,6 +99,16 @@ curl -X POST http://127.0.0.1:8765/reset \
 minesweeper_LLM_SpecialSupplyEdit.py   主程序（游戏逻辑 + 界面 + HTTP 接口）
 ```
 
+## 测试记录
+
+>以下为LLM的测试记录，总结：insane全军覆没，惨不忍睹
+- DS Flash 1214 max
+- Doubao 2.2
+- Claude fable5.5 mid
+- GPT6.3 Astra Ultra
+- GLM 5.3 max
+- Qwen 3.8max max
+
 ## 许可证
 
 [MITNC-1.1](LICENSE)。
